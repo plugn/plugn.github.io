@@ -1,0 +1,1663 @@
+# Ретро-платформер в стиле Dangerous Dave
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Dangerous Dave: Retro Edition</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        body {
+            background-color: #0b0c10;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+            padding: 8px;
+        }
+
+        .game-wrapper {
+            width: 100%;
+            max-width: 800px;
+            background: #14161f;
+            border: 3px solid #3b4252;
+            border-radius: 10px;
+            box-shadow: 0 12px 35px rgba(0, 0, 0, 0.8);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Верхняя панель HUD в стиле DOS */
+        .hud {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            background: #000000;
+            padding: 8px 14px;
+            border-bottom: 3px solid #4c566a;
+            font-weight: bold;
+            font-size: 0.9rem;
+            gap: 8px;
+        }
+
+        .hud-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .hud-label {
+            color: #88c0d0;
+        }
+
+        .hud-value {
+            color: #ebcb8b;
+        }
+
+        .hud-actions {
+            display: flex;
+            gap: 6px;
+        }
+
+        .status-banner {
+            background: #1e222d;
+            color: #a3be8c;
+            text-align: center;
+            padding: 5px 10px;
+            font-size: 0.85rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            border-bottom: 2px solid #2e3440;
+            min-height: 28px;
+        }
+
+        .status-banner.trophy-ready {
+            color: #ffd700;
+            animation: pulse 1s infinite alternate;
+        }
+
+        @keyframes pulse {
+            from { opacity: 0.7; }
+            to { opacity: 1; }
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 10;
+            background: #000;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+
+        /* Splash Screen в стиле DOS / EGA */
+        .splash-screen {
+            position: absolute;
+            inset: 0;
+            background: #000000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 18px 20px;
+            z-index: 20;
+            border: 4px double #bb3e03;
+            cursor: pointer;
+        }
+
+        .splash-screen.hidden {
+            display: none;
+        }
+
+        .splash-top-bar {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.78rem;
+            color: #88c0d0;
+            border-bottom: 1px dashed #3b4252;
+            padding-bottom: 6px;
+        }
+
+        .splash-art {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            my: auto;
+        }
+
+        .splash-logo {
+            font-size: clamp(1.8rem, 5.5vw, 3.1rem);
+            font-weight: 900;
+            color: #ff4757;
+            text-shadow: 3px 3px 0px #9b2226, 6px 6px 0px #2b090c;
+            letter-spacing: 3px;
+            line-height: 1.05;
+            text-align: center;
+        }
+
+        .splash-subtitle {
+            background: #ffd700;
+            color: #000000;
+            padding: 3px 12px;
+            font-weight: bold;
+            font-size: clamp(0.75rem, 2vw, 0.95rem);
+            letter-spacing: 2px;
+        }
+
+        .splash-cast {
+            display: flex;
+            gap: 24px;
+            align-items: center;
+            justify-content: center;
+            margin-top: 8px;
+            padding: 10px 18px;
+            background: #11131a;
+            border: 1px solid #2e3440;
+            border-radius: 6px;
+        }
+
+        .cast-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.75rem;
+            color: #d8dee9;
+        }
+
+        .cast-icon {
+            font-size: 1.5rem;
+        }
+
+        .splash-prompt {
+            font-size: clamp(0.85rem, 2.3vw, 1.05rem);
+            color: #a3be8c;
+            font-weight: bold;
+            letter-spacing: 1.5px;
+            animation: blink 0.9s steps(2, start) infinite;
+        }
+
+        @keyframes blink {
+            to { visibility: hidden; }
+        }
+
+        .splash-footer {
+            width: 100%;
+            text-align: center;
+            font-size: 0.72rem;
+            color: #64748b;
+        }
+
+        /* Оверлей для старта, победы, проигрыша и рекордов */
+        .overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(11, 12, 16, 0.92);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 16px;
+            z-index: 10;
+            overflow-y: auto;
+        }
+
+        .overlay.hidden {
+            display: none;
+        }
+
+        .overlay h1 {
+            color: #ff4757;
+            font-size: clamp(1.3rem, 3.8vw, 2rem);
+            text-shadow: 3px 3px 0px #2f3542;
+            margin-bottom: 8px;
+            letter-spacing: 2px;
+        }
+
+        .overlay p {
+            color: #d8dee9;
+            font-size: clamp(0.8rem, 2vw, 0.95rem);
+            max-width: 540px;
+            line-height: 1.4;
+            margin-bottom: 12px;
+        }
+
+        .controls-hint {
+            background: #1e222d;
+            border: 1px solid #4c566a;
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-size: 0.78rem;
+            color: #88c0d0;
+            margin-bottom: 12px;
+            line-height: 1.5;
+        }
+
+        /* Таблица рекордов */
+        .leaderboard-box {
+            width: 100%;
+            max-width: 380px;
+            background: #1a1d26;
+            border: 2px solid #4c566a;
+            border-radius: 8px;
+            padding: 8px 12px;
+            margin-bottom: 14px;
+            text-align: left;
+        }
+
+        .leaderboard-title {
+            color: #ffd700;
+            font-size: 0.85rem;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 6px;
+            border-bottom: 1px dashed #4c566a;
+            padding-bottom: 4px;
+        }
+
+        .lb-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.82rem;
+            padding: 3px 4px;
+            color: #eceff4;
+        }
+
+        .lb-row.highlight {
+            background: rgba(235, 203, 139, 0.18);
+            color: #ffd700;
+            font-weight: bold;
+            border-radius: 4px;
+        }
+
+        .name-entry {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .name-entry.hidden {
+            display: none;
+        }
+
+        .name-input {
+            background: #0b0c10;
+            border: 2px solid #ebcb8b;
+            color: #ffd700;
+            padding: 6px 10px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            border-radius: 6px;
+            width: 140px;
+            text-transform: uppercase;
+            outline: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .save-btn {
+            background: #2e7d32;
+            color: #fff;
+            border: 1px solid #66bb6a;
+            padding: 7px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.85rem;
+        }
+
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .btn {
+            background: linear-gradient(180deg, #e74c3c, #c0392b);
+            color: #fff;
+            border: 2px solid #ff7979;
+            padding: 10px 24px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #7f1d1d;
+            transition: transform 0.1s;
+        }
+
+        .btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #7f1d1d;
+        }
+
+        .hud-btn {
+            background: #2e3440;
+            color: #eceff4;
+            border: 1px solid #4c566a;
+            padding: 4px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.78rem;
+            font-weight: bold;
+        }
+
+        .hud-btn:hover {
+            background: #3b4252;
+        }
+
+        .hud-btn.radio-on {
+            background: #1b4332;
+            border-color: #40916c;
+            color: #95d5b2;
+        }
+
+        /* Мобильное / сенсорное управление */
+        .touch-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 16px;
+            background: #1a1d26;
+            border-top: 2px solid #2e3440;
+            gap: 12px;
+        }
+
+        .dpad, .action-btns {
+            display: flex;
+            gap: 10px;
+        }
+
+        .t-btn {
+            width: 52px;
+            height: 52px;
+            border-radius: 12px;
+            background: #2e3440;
+            border: 2px solid #4c566a;
+            color: #eceff4;
+            font-size: 1.2rem;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+
+        .t-btn:active, .t-btn.pressed {
+            background: #4c566a;
+            transform: scale(0.95);
+        }
+
+        .t-btn.jump { border-color: #a3be8c; color: #a3be8c; }
+        .t-btn.fire { border-color: #bf616a; color: #bf616a; }
+        .t-btn.jet { border-color: #ebcb8b; color: #ebcb8b; font-size: 0.85rem; }
+
+        @media (min-width: 769px) {
+            .touch-controls {
+                padding: 8px 16px;
+            }
+            .t-btn {
+                width: 44px;
+                height: 44px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-wrapper">
+    <div class="hud">
+        <div class="hud-item"><span class="hud-label">ОЧКИ:</span><span class="hud-value" id="scoreVal">00000</span></div>
+        <div class="hud-item"><span class="hud-label">УР:</span><span class="hud-value" id="levelVal">01</span></div>
+        <div class="hud-item"><span class="hud-label">ЖИЗНИ:</span><span class="hud-value" id="livesVal">❤️❤️❤️</span></div>
+        <div class="hud-item"><span class="hud-label">ДЖЕТ:</span><span class="hud-value" id="jetVal">НЕТ</span></div>
+        <div class="hud-item"><span class="hud-label">ПУШКА:</span><span class="hud-value" id="gunVal">НЕТ</span></div>
+        <div class="hud-actions">
+            <button class="hud-btn" id="radioToggle" title="Фоновая музыка MP3">📻 RADIO OFF</button>
+            <button class="hud-btn" id="scoresBtn">🏆 Топ</button>
+            <button class="hud-btn" id="soundToggle" title="Звуковые эффекты">🔊</button>
+        </div>
+    </div>
+
+    <div class="status-banner" id="statusBanner">НАЙДИТЕ ЗОЛОТОЙ КУБОК, ЧТОБЫ ОТКРЫТЬ ДВЕРЬ!</div>
+
+    <div class="canvas-container" id="canvasContainer">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Ретро Splash Screen при запуске -->
+        <div class="splash-screen" id="splashScreen">
+            <div class="splash-top-bar">
+                <span>C:\GAMES\DAVE.EXE</span>
+                <span>EGA 16-COLOR MODE</span>
+            </div>
+
+            <div class="splash-art">
+                <div class="splash-logo">DANGEROUS<br>DAVE</div>
+                <div class="splash-subtitle">HAUNTED MANSION EDITION</div>
+
+                <div class="splash-cast">
+                    <div class="cast-item">
+                        <span class="cast-icon">🧢</span>
+                        <span>DAVE</span>
+                    </div>
+                    <div class="cast-item">
+                        <span class="cast-icon">🏆</span>
+                        <span>1000 PTS</span>
+                    </div>
+                    <div class="cast-item">
+                        <span class="cast-icon">👵🔪</span>
+                        <span>GRANNY</span>
+                    </div>
+                    <div class="cast-item">
+                        <span class="cast-icon">🚀</span>
+                        <span>JETPACK</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="splash-prompt">[ НАЖМИТЕ ЛЮБУЮ КЛАВИШУ ИЛИ КЛИКНИТЕ ]</div>
+
+            <div class="splash-footer">
+                WEB-ARCADE ENGINE &bull; ВСТАВЬТЕ СВОЮ ССЫЛКУ НА MP3 В RADIO_MP3_URL
+            </div>
+        </div>
+
+        <!-- Оверлей меню, паузы и окончания игры -->
+        <div class="overlay hidden" id="overlayScreen">
+            <h1 id="overlayTitle">DANGEROUS DAVE</h1>
+            <p id="overlayDesc">Собирайте алмазы, найдите Золотой Кубок и доберитесь до выходной двери. На 3-м уровне вас ждёт та самая бабка с ножами!</p>
+
+            <div class="name-entry hidden" id="nameEntryBox">
+                <input type="text" id="playerNameInput" class="name-input" maxlength="10" placeholder="DAVE" value="DAVE">
+                <button class="save-btn" id="saveScoreBtn">СОХРАНИТЬ</button>
+            </div>
+
+            <div class="leaderboard-box" id="leaderboardBox">
+                <div class="leaderboard-title">🏆 ЗАЛ СЛАВЫ (ТОП-5) 🏆</div>
+                <div id="leaderboardList"></div>
+            </div>
+
+            <div class="controls-hint" id="controlsHint">
+                <strong>Управление:</strong> Стрелки / WASD — движение и прыжок &bull; <strong>Z / Space</strong> — выстрел &bull; <strong>X / Shift</strong> — джетпак
+            </div>
+
+            <div class="btn-row">
+                <button class="btn" id="startBtn">НАЧАТЬ ИГРУ</button>
+                <button class="hud-btn hidden" id="resumeBtn" style="padding: 10px 18px; font-size: 0.9rem;">ПРОДОЛЖИТЬ</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="touch-controls">
+        <div class="dpad">
+            <button class="t-btn" id="btnLeft">◀</button>
+            <button class="t-btn" id="btnRight">▶</button>
+            <button class="t-btn" id="btnDown">▼</button>
+        </div>
+        <div class="action-btns">
+            <button class="t-btn jet" id="btnJet">JET</button>
+            <button class="t-btn fire" id="btnFire">🔫</button>
+            <button class="t-btn jump" id="btnJump">▲</button>
+        </div>
+    </div>
+</div>
+
+<script>
+window.onload = function() {
+    // =========================================================================
+    // НАСТРОЙКА ФОНОВОЙ МУЗЫКИ (RADIO ON / OFF)
+    // Вставьте прямую ссылку на ваш MP3-файл (например: 'https://site.ru/music.mp3' или './track.mp3')
+    // =========================================================================
+    const RADIO_MP3_URL = 'https://jetwave.ru/audio/Cruel%20Mistress%20-%20Speedball.mp3';
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // UI элементы
+    const scoreVal = document.getElementById('scoreVal');
+    const levelVal = document.getElementById('levelVal');
+    const livesVal = document.getElementById('livesVal');
+    const jetVal = document.getElementById('jetVal');
+    const gunVal = document.getElementById('gunVal');
+    const statusBanner = document.getElementById('statusBanner');
+    const splashScreen = document.getElementById('splashScreen');
+    const overlayScreen = document.getElementById('overlayScreen');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlayDesc = document.getElementById('overlayDesc');
+    const controlsHint = document.getElementById('controlsHint');
+    const startBtn = document.getElementById('startBtn');
+    const resumeBtn = document.getElementById('resumeBtn');
+    const scoresBtn = document.getElementById('scoresBtn');
+    const soundToggle = document.getElementById('soundToggle');
+    const radioToggle = document.getElementById('radioToggle');
+    const leaderboardList = document.getElementById('leaderboardList');
+    const nameEntryBox = document.getElementById('nameEntryBox');
+    const playerNameInput = document.getElementById('playerNameInput');
+    const saveScoreBtn = document.getElementById('saveScoreBtn');
+
+    // Аудио-плеер для фонового MP3 радио
+    const bgAudio = new Audio();
+    bgAudio.loop = true;
+    bgAudio.volume = 0.45;
+    if (RADIO_MP3_URL) {
+        bgAudio.src = RADIO_MP3_URL;
+    }
+    let radioOn = false;
+
+    function updateRadioUI() {
+        if (radioOn) {
+            radioToggle.textContent = '📻 RADIO ON';
+            radioToggle.classList.add('radio-on');
+        } else {
+            radioToggle.textContent = '📻 RADIO OFF';
+            radioToggle.classList.remove('radio-on');
+        }
+    }
+
+    radioToggle.addEventListener('click', () => {
+        if (!RADIO_MP3_URL && !bgAudio.src) {
+            statusBanner.textContent = '⚠️ УКАЖИТЕ ССЫЛКУ НА MP3 В КОНСТАНТЕ RADIO_MP3_URL В КОДЕ! ⚠️';
+            statusBanner.classList.remove('trophy-ready');
+            return;
+        }
+        radioOn = !radioOn;
+        if (radioOn) {
+            bgAudio.play().catch(() => {
+                radioOn = false;
+                updateRadioUI();
+                statusBanner.textContent = '⚠️ НЕ УДАЛОСЬ ЗАГРУЗИТЬ MP3 ПО УКАЗАННОЙ ССЫЛКЕ ⚠️';
+            });
+        } else {
+            bgAudio.pause();
+        }
+        updateRadioUI();
+    });
+
+    // Закрытие Splash Screen по клику или нажатию клавиши
+    let splashDismissed = false;
+    function dismissSplash() {
+        if (splashDismissed) return;
+        splashDismissed = true;
+        splashScreen.classList.add('hidden');
+        overlayScreen.classList.remove('hidden');
+        playSound('gem');
+    }
+
+    splashScreen.addEventListener('click', dismissSplash);
+
+    // Логическое разрешение тайловой сетки (20x12 тайлов по 40px = 800x480)
+    const TILE = 40;
+    const COLS = 20;
+    const ROWS = 12;
+    const BASE_W = COLS * TILE;
+    const BASE_H = ROWS * TILE;
+
+    function resizeCanvas() {
+        canvas.width = BASE_W;
+        canvas.height = BASE_H;
+        ctx.imageSmoothingEnabled = false;
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // Таблица рекордов (localStorage)
+    const STORAGE_KEY = 'dangerous_dave_highscores_v1';
+    const DEFAULT_SCORES = [
+        { name: 'JOHN R.', score: 5650 },
+        { name: 'DAVE', score: 4200 },
+        { name: 'GRANNY', score: 3100 },
+        { name: 'DOOMGUY', score: 1850 },
+        { name: 'ROOKIE', score: 900 }
+    ];
+
+    let scoreSavedForRun = false;
+    let lastSavedIndex = -1;
+
+    function getHighScores() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return [...DEFAULT_SCORES];
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) && parsed.length ? parsed : [...DEFAULT_SCORES];
+        } catch (e) {
+            return [...DEFAULT_SCORES];
+        }
+    }
+
+    function saveHighScore(name, newScore) {
+        const cleanName = (name || 'DAVE').trim().toUpperCase().slice(0, 10) || 'DAVE';
+        const list = getHighScores();
+        const entry = { name: cleanName, score: newScore };
+        list.push(entry);
+        list.sort((a, b) => b.score - a.score);
+        const top5 = list.slice(0, 5);
+        lastSavedIndex = top5.findIndex(item => item === entry);
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(top5));
+        } catch (e) {}
+        renderLeaderboard();
+    }
+
+    function isHighScore(val) {
+        if (val <= 0) return false;
+        const list = getHighScores();
+        return list.length < 5 || val > list[list.length - 1].score;
+    }
+
+    function renderLeaderboard() {
+        const list = getHighScores();
+        leaderboardList.innerHTML = '';
+        list.forEach((item, idx) => {
+            const row = document.createElement('div');
+            row.className = 'lb-row' + (idx === lastSavedIndex ? ' highlight' : '');
+            const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+            row.innerHTML = `<span>${medal} ${item.name}</span><span>${String(item.score).padStart(5, '0')}</span>`;
+            leaderboardList.appendChild(row);
+        });
+    }
+
+    saveScoreBtn.addEventListener('click', () => {
+        if (scoreSavedForRun) return;
+        scoreSavedForRun = true;
+        saveHighScore(playerNameInput.value, score);
+        nameEntryBox.classList.add('hidden');
+    });
+
+    playerNameInput.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') saveScoreBtn.click();
+    });
+
+    // Простой ретро-синтезатор звуков (Web Audio API)
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function playSound(type) {
+        if (!soundEnabled) return;
+        try {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            const now = audioCtx.currentTime;
+            if (type === 'jump') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.exponentialRampToValueAtTime(420, now + 0.14);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+                osc.start(now);
+                osc.stop(now + 0.14);
+            } else if (type === 'gem') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.setValueAtTime(780, now + 0.06);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                osc.start(now);
+                osc.stop(now + 0.16);
+            } else if (type === 'trophy') {
+                osc.type = 'square';
+                [440, 554, 659, 880].forEach((freq, i) => {
+                    osc.frequency.setValueAtTime(freq, now + i * 0.08);
+                });
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+                osc.start(now);
+                osc.stop(now + 0.36);
+            } else if (type === 'shoot') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(600, now);
+                osc.frequency.exponentialRampToValueAtTime(120, now + 0.12);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            } else if (type === 'knife') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(900, now);
+                osc.frequency.exponentialRampToValueAtTime(320, now + 0.09);
+                gain.gain.setValueAtTime(0.06, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            } else if (type === 'hurt') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.linearRampToValueAtTime(60, now + 0.35);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                osc.start(now);
+                osc.stop(now + 0.35);
+            } else if (type === 'win') {
+                osc.type = 'square';
+                [523, 659, 784, 1046].forEach((freq, i) => {
+                    osc.frequency.setValueAtTime(freq, now + i * 0.1);
+                });
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+                osc.start(now);
+                osc.stop(now + 0.45);
+            }
+        } catch (e) {}
+    }
+
+    soundToggle.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        soundToggle.textContent = soundEnabled ? '🔊' : '🔇';
+    });
+
+    const LEVELS = [
+        [
+            "####################",
+            "#R.......G........T#",
+            "####...#####...#####",
+            "#........G.........#",
+            "#..####.....####...#",
+            "#P......W.........G#",
+            "#####..######..#####",
+            "#..............E...#",
+            "#...####....########",
+            "#G.......J........D#",
+            "#FFF..#######..FFFF#",
+            "####################"
+        ],
+        [
+            "####################",
+            "#T...R........G...W#",
+            "#####....###...#####",
+            "#.........G........#",
+            "#..J...#######.....#",
+            "#....E..........G..#",
+            "#######....#########",
+            "#R................D#",
+            "#...#####....#######",
+            "#P......G..........#",
+            "#SSS..#####..FFFFFF#",
+            "####################"
+        ],
+        [
+            "####################",
+            "#R.....G..........T#",
+            "####..####....######",
+            "#................K.#",
+            "#W....#####..#######",
+            "####...............#",
+            "#......J....G......#",
+            "#..######..#####...#",
+            "#P................K#",
+            "#####..####....#####",
+            "#FFF..........DFFFF#",
+            "####################"
+        ]
+    ];
+
+    // Состояние игры
+    let gameState = 'MENU';
+    let currentLevelIdx = 0;
+    let score = 0;
+    let lives = 3;
+    let hasTrophy = false;
+    let hasGun = false;
+    let jetpackFuel = 0;
+    let jetpackActive = false;
+    let animTick = 0;
+
+    let map = [];
+    let collectibles = [];
+    let hazards = [];
+    let enemies = [];
+    let grannies = [];
+    let knives = [];
+    let bullets = [];
+    let particles = [];
+    let door = { x: 0, y: 0 };
+    let spawnPoint = { x: 80, y: 200 };
+
+    const player = {
+        x: 80,
+        y: 200,
+        w: 26,
+        h: 34,
+        vx: 0,
+        vy: 0,
+        speed: 3.6,
+        jumpForce: -9.8,
+        onGround: false,
+        facing: 1,
+        invuln: 0,
+        shootCooldown: 0,
+        walkFrame: 0
+    };
+
+    const keys = {
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        fire: false
+    };
+
+    window.addEventListener('keydown', (e) => {
+        if (!splashDismissed) {
+            e.preventDefault();
+            dismissSplash();
+            return;
+        }
+        if (document.activeElement === playerNameInput) return;
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+            e.preventDefault();
+        }
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
+        if (e.code === 'Space' || e.code === 'KeyZ' || e.code === 'ControlLeft') keys.fire = true;
+        if ((e.code === 'KeyX' || e.code === 'ShiftLeft') && gameState === 'PLAYING') {
+            toggleJetpack();
+        }
+    });
+
+    window.addEventListener('keyup', (e) => {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
+        if (e.code === 'Space' || e.code === 'KeyZ' || e.code === 'ControlLeft') keys.fire = false;
+    });
+
+    function toggleJetpack() {
+        if (jetpackFuel > 0) {
+            jetpackActive = !jetpackActive;
+            player.vy = 0;
+            updateHUD();
+        }
+    }
+
+    function bindTouchBtn(id, keyName, isToggle = false) {
+        const el = document.getElementById(id);
+        const press = (e) => {
+            e.preventDefault();
+            if (!splashDismissed) {
+                dismissSplash();
+                return;
+            }
+            el.classList.add('pressed');
+            if (isToggle) {
+                toggleJetpack();
+            } else {
+                keys[keyName] = true;
+            }
+        };
+        const release = (e) => {
+            e.preventDefault();
+            el.classList.remove('pressed');
+            if (!isToggle) keys[keyName] = false;
+        };
+        el.addEventListener('mousedown', press);
+        el.addEventListener('mouseup', release);
+        el.addEventListener('mouseleave', release);
+        el.addEventListener('touchstart', press, { passive: false });
+        el.addEventListener('touchend', release, { passive: false });
+    }
+
+    bindTouchBtn('btnLeft', 'left');
+    bindTouchBtn('btnRight', 'right');
+    bindTouchBtn('btnDown', 'down');
+    bindTouchBtn('btnJump', 'up');
+    bindTouchBtn('btnFire', 'fire');
+    bindTouchBtn('btnJet', 'jet', true);
+
+    function updateHUD() {
+        scoreVal.textContent = String(score).padStart(5, '0');
+        levelVal.textContent = String(currentLevelIdx + 1).padStart(2, '0');
+        livesVal.textContent = lives > 0 ? '❤️'.repeat(lives) : '💀';
+        jetVal.textContent = jetpackFuel > 0 ? `${Math.ceil(jetpackFuel)}%${jetpackActive ? '⚡' : ''}` : 'НЕТ';
+        gunVal.textContent = hasGun ? 'ЕСТЬ' : 'НЕТ';
+
+        if (hasTrophy) {
+            statusBanner.textContent = '✨ КУБОК НАЙДЕН! ИДИТЕ В ВЫХОДНУЮ ДВЕРЬ! ✨';
+            statusBanner.classList.add('trophy-ready');
+        } else if (currentLevelIdx === 2) {
+            statusBanner.textContent = '⚠️ ОСТОРОЖНО: В ОСОБНЯКЕ БАБКА С НОЖАМИ! ⚠️';
+            statusBanner.classList.remove('trophy-ready');
+        } else {
+            statusBanner.textContent = 'НАЙДИТЕ ЗОЛОТОЙ КУБОК, ЧТОБЫ ОТКРЫТЬ ДВЕРЬ!';
+            statusBanner.classList.remove('trophy-ready');
+        }
+    }
+
+    function loadLevel(idx) {
+        const raw = LEVELS[idx];
+        map = [];
+        collectibles = [];
+        hazards = [];
+        enemies = [];
+        grannies = [];
+        knives = [];
+        bullets = [];
+        particles = [];
+        hasTrophy = false;
+        jetpackActive = false;
+
+        for (let r = 0; r < ROWS; r++) {
+            const row = [];
+            for (let c = 0; c < COLS; c++) {
+                const ch = raw[r][c];
+                const x = c * TILE;
+                const y = r * TILE;
+
+                if (ch === '#') {
+                    row.push(1);
+                } else {
+                    row.push(0);
+                    if (ch === 'P') {
+                        spawnPoint = { x: x + 7, y: y + 4 };
+                    } else if (ch === 'T') {
+                        collectibles.push({ type: 'trophy', x: x + 6, y: y + 4, w: 28, h: 32, collected: false });
+                    } else if (ch === 'G') {
+                        collectibles.push({ type: 'gem', x: x + 10, y: y + 10, w: 20, h: 20, points: 100, collected: false });
+                    } else if (ch === 'R') {
+                        collectibles.push({ type: 'ruby', x: x + 10, y: y + 10, w: 20, h: 20, points: 250, collected: false });
+                    } else if (ch === 'W') {
+                        collectibles.push({ type: 'gun', x: x + 6, y: y + 12, w: 28, h: 16, collected: false });
+                    } else if (ch === 'J') {
+                        collectibles.push({ type: 'jetpack', x: x + 8, y: y + 6, w: 24, h: 28, collected: false });
+                    } else if (ch === 'D') {
+                        door = { x: x + 4, y: y + 2, w: 32, h: 38 };
+                    } else if (ch === 'F') {
+                        hazards.push({ type: 'fire', x: x, y: y + 14, w: TILE, h: TILE - 14 });
+                    } else if (ch === 'S') {
+                        hazards.push({ type: 'spikes', x: x, y: y + 20, w: TILE, h: TILE - 20 });
+                    } else if (ch === 'E') {
+                        enemies.push({
+                            x: x + 4,
+                            y: y + 6,
+                            w: 32,
+                            h: 32,
+                            vx: 1.6,
+                            alive: true
+                        });
+                    } else if (ch === 'K') {
+                        grannies.push({
+                            x: x + 5,
+                            y: y + 4,
+                            w: 28,
+                            h: 36,
+                            facing: -1,
+                            cooldown: 45 + Math.floor(Math.random() * 40),
+                            throwAnim: 0,
+                            alive: true
+                        });
+                    }
+                }
+            }
+            map.push(row);
+        }
+
+        respawnPlayer();
+        updateHUD();
+    }
+
+    function respawnPlayer() {
+        player.x = spawnPoint.x;
+        player.y = spawnPoint.y;
+        player.vx = 0;
+        player.vy = 0;
+        player.onGround = false;
+        player.invuln = 60;
+        jetpackActive = false;
+        knives = [];
+    }
+
+    function spawnParticles(x, y, color, count = 12) {
+        for (let i = 0; i < count; i++) {
+            particles.push({
+                x, y,
+                vx: (Math.random() - 0.5) * 6,
+                vy: (Math.random() - 0.5) * 6,
+                life: 25 + Math.random() * 15,
+                color
+            });
+        }
+    }
+
+    function rectsOverlap(a, b) {
+        return a.x < b.x + b.w &&
+               a.x + a.w > b.x &&
+               a.y < b.y + b.h &&
+               a.y + a.h > b.y;
+    }
+
+    function isSolidTile(px, py) {
+        const c = Math.floor(px / TILE);
+        const r = Math.floor(py / TILE);
+        if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
+        return map[r][c] === 1;
+    }
+
+    function checkWallCollision(box) {
+        return isSolidTile(box.x, box.y) ||
+               isSolidTile(box.x + box.w - 1, box.y) ||
+               isSolidTile(box.x, box.y + box.h - 1) ||
+               isSolidTile(box.x + box.w - 1, box.y + box.h - 1);
+    }
+
+    function hurtPlayer() {
+        if (player.invuln > 0) return;
+        playSound('hurt');
+        spawnParticles(player.x + player.w / 2, player.y + player.h / 2, '#ff4757', 20);
+        lives--;
+        updateHUD();
+
+        if (lives <= 0) {
+            gameState = 'GAMEOVER';
+            handleEndGame('ИГРА ОКОНЧЕНА', `Вы набрали ${score} очков. Попробуйте снова покорить особняк!`, 'ИГРАТЬ СНОВА');
+        } else {
+            respawnPlayer();
+        }
+    }
+
+    function handleEndGame(title, desc, btnText) {
+        lastSavedIndex = -1;
+        scoreSavedForRun = false;
+        renderLeaderboard();
+        resumeBtn.classList.add('hidden');
+        controlsHint.classList.add('hidden');
+
+        if (isHighScore(score)) {
+            nameEntryBox.classList.remove('hidden');
+            desc += ' Новый рекорд! Введите имя для Зала Славы:';
+        } else {
+            nameEntryBox.classList.add('hidden');
+        }
+
+        overlayTitle.textContent = title;
+        overlayDesc.textContent = desc;
+        startBtn.textContent = btnText;
+        overlayScreen.classList.remove('hidden');
+    }
+
+    scoresBtn.addEventListener('click', () => {
+        if (!splashDismissed) dismissSplash();
+        if (gameState === 'PLAYING') {
+            gameState = 'PAUSED';
+            lastSavedIndex = -1;
+            renderLeaderboard();
+            nameEntryBox.classList.add('hidden');
+            controlsHint.classList.add('hidden');
+            overlayTitle.textContent = 'ЗАЛ СЛАВЫ';
+            overlayDesc.textContent = 'Лучшие охотники за сокровищами на этом устройстве:';
+            startBtn.textContent = 'НАЧАТЬ ЗАНОВО';
+            resumeBtn.classList.remove('hidden');
+            overlayScreen.classList.remove('hidden');
+        }
+    });
+
+    resumeBtn.addEventListener('click', () => {
+        if (gameState === 'PAUSED') {
+            overlayScreen.classList.add('hidden');
+            gameState = 'PLAYING';
+        }
+    });
+
+    startBtn.addEventListener('click', () => {
+        overlayScreen.classList.add('hidden');
+        resumeBtn.classList.add('hidden');
+        nameEntryBox.classList.add('hidden');
+        controlsHint.classList.remove('hidden');
+
+        score = 0;
+        lives = 3;
+        currentLevelIdx = 0;
+        hasGun = false;
+        jetpackFuel = 0;
+        lastSavedIndex = -1;
+        loadLevel(currentLevelIdx);
+        gameState = 'PLAYING';
+    });
+
+    function update() {
+        animTick++;
+        if (gameState !== 'PLAYING') return;
+
+        if (player.invuln > 0) player.invuln--;
+        if (player.shootCooldown > 0) player.shootCooldown--;
+
+        // Горизонтальное движение
+        player.vx = 0;
+        if (keys.left) {
+            player.vx = -player.speed;
+            player.facing = -1;
+        }
+        if (keys.right) {
+            player.vx = player.speed;
+            player.facing = 1;
+        }
+
+        if (player.vx !== 0 && player.onGround) {
+            player.walkFrame += 0.25;
+        } else {
+            player.walkFrame = 0;
+        }
+
+        // Режим джетпака или обычной гравитации
+        if (jetpackActive && jetpackFuel > 0) {
+            player.vy = 0;
+            if (keys.up) player.vy = -3.4;
+            if (keys.down) player.vy = 3.4;
+
+            if (keys.left || keys.right || keys.up || keys.down) {
+                jetpackFuel = Math.max(0, jetpackFuel - 0.18);
+                if (animTick % 4 === 0) {
+                    spawnParticles(player.x + player.w / 2, player.y + player.h, '#ebcb8b', 2);
+                }
+                updateHUD();
+            }
+            if (jetpackFuel <= 0) {
+                jetpackActive = false;
+                updateHUD();
+            }
+        } else {
+            if (keys.up && player.onGround) {
+                player.vy = player.jumpForce;
+                player.onGround = false;
+                playSound('jump');
+            }
+            player.vy += 0.48;
+            if (player.vy > 10) player.vy = 10;
+        }
+
+        // Перемещение по X и проверка стен
+        player.x += player.vx;
+        if (checkWallCollision(player)) {
+            player.x -= player.vx;
+        }
+
+        // Перемещение по Y и проверка пола/потолка
+        player.y += player.vy;
+        player.onGround = false;
+        if (checkWallCollision(player)) {
+            if (player.vy > 0) {
+                player.y = Math.floor((player.y + player.h) / TILE) * TILE - player.h;
+                player.onGround = true;
+            } else if (player.vy < 0) {
+                player.y = (Math.floor(player.y / TILE) + 1) * TILE;
+            }
+            player.vy = 0;
+        }
+
+        // Стрельба из бластера
+        if (keys.fire && hasGun && player.shootCooldown === 0) {
+            playSound('shoot');
+            bullets.push({
+                x: player.facing === 1 ? player.x + player.w : player.x - 10,
+                y: player.y + 15,
+                w: 12,
+                h: 4,
+                vx: player.facing * 8
+            });
+            player.shootCooldown = 22;
+        }
+
+        // Обновление пуль игрока
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i];
+            b.x += b.vx;
+            if (checkWallCollision(b)) {
+                spawnParticles(b.x, b.y, '#88c0d0', 5);
+                bullets.splice(i, 1);
+                continue;
+            }
+            let hit = false;
+            for (const en of enemies) {
+                if (en.alive && rectsOverlap(b, en)) {
+                    en.alive = false;
+                    score += 300;
+                    playSound('gem');
+                    spawnParticles(en.x + en.w / 2, en.y + en.h / 2, '#a3be8c', 18);
+                    hit = true;
+                    updateHUD();
+                    break;
+                }
+            }
+            if (!hit) {
+                for (const gr of grannies) {
+                    if (gr.alive && rectsOverlap(b, gr)) {
+                        gr.alive = false;
+                        score += 500;
+                        playSound('trophy');
+                        spawnParticles(gr.x + gr.w / 2, gr.y + gr.h / 2, '#f472b6', 24);
+                        hit = true;
+                        updateHUD();
+                        break;
+                    }
+                }
+            }
+            if (hit) bullets.splice(i, 1);
+        }
+
+        // Обновление патрульных монстров
+        for (const en of enemies) {
+            if (!en.alive) continue;
+            en.x += en.vx;
+
+            const aheadX = en.vx > 0 ? en.x + en.w + 2 : en.x - 2;
+            const footY = en.y + en.h + 4;
+            if (checkWallCollision(en) || !isSolidTile(aheadX, footY)) {
+                en.vx *= -1;
+            }
+
+            if (rectsOverlap(player, en)) {
+                hurtPlayer();
+            }
+        }
+
+        // Обновление бабки с ножами (Slashing Granny)
+        for (const gr of grannies) {
+            if (!gr.alive) continue;
+
+            gr.facing = player.x < gr.x ? -1 : 1;
+
+            if (gr.throwAnim > 0) gr.throwAnim--;
+            if (gr.cooldown > 0) {
+                gr.cooldown--;
+            } else {
+                const verticalDiff = Math.abs((player.y + player.h / 2) - (gr.y + gr.h / 2));
+                if (verticalDiff < 110) {
+                    gr.throwAnim = 18;
+                    gr.cooldown = 85;
+                    playSound('knife');
+                    knives.push({
+                        x: gr.facing === 1 ? gr.x + gr.w : gr.x - 14,
+                        y: gr.y + 14,
+                        w: 14,
+                        h: 6,
+                        vx: gr.facing * 5.2,
+                        angle: 0
+                    });
+                } else {
+                    gr.cooldown = 20;
+                }
+            }
+
+            if (rectsOverlap(player, gr)) {
+                hurtPlayer();
+            }
+        }
+
+        // Обновление летящих ножей
+        for (let i = knives.length - 1; i >= 0; i--) {
+            const k = knives[i];
+            k.x += k.vx;
+            k.angle += 0.45;
+
+            if (checkWallCollision(k)) {
+                spawnParticles(k.x, k.y, '#e2e8f0', 6);
+                knives.splice(i, 1);
+                continue;
+            }
+
+            if (rectsOverlap(player, k)) {
+                knives.splice(i, 1);
+                hurtPlayer();
+                break;
+            }
+        }
+
+        // Сбор предметов
+        for (const item of collectibles) {
+            if (item.collected) continue;
+            if (rectsOverlap(player, item)) {
+                item.collected = true;
+                if (item.type === 'gem' || item.type === 'ruby') {
+                    score += item.points;
+                    playSound('gem');
+                    spawnParticles(item.x + 10, item.y + 10, item.type === 'ruby' ? '#ff4757' : '#38bdf8', 10);
+                } else if (item.type === 'trophy') {
+                    hasTrophy = true;
+                    score += 1000;
+                    playSound('trophy');
+                    spawnParticles(item.x + 14, item.y + 16, '#ffd700', 22);
+                } else if (item.type === 'gun') {
+                    hasGun = true;
+                    score += 200;
+                    playSound('trophy');
+                    spawnParticles(item.x + 14, item.y + 8, '#cbd5e1', 12);
+                } else if (item.type === 'jetpack') {
+                    jetpackFuel = 100;
+                    jetpackActive = true;
+                    score += 200;
+                    playSound('trophy');
+                    spawnParticles(item.x + 12, item.y + 14, '#ebcb8b', 15);
+                }
+                updateHUD();
+            }
+        }
+
+        // Проверка ловушек
+        for (const haz of hazards) {
+            if (rectsOverlap(player, haz)) {
+                hurtPlayer();
+                break;
+            }
+        }
+
+        // Проверка выходной двери
+        if (hasTrophy && rectsOverlap(player, door)) {
+            playSound('win');
+            score += 500;
+            currentLevelIdx++;
+            if (currentLevelIdx < LEVELS.length) {
+                loadLevel(currentLevelIdx);
+            } else {
+                gameState = 'VICTORY';
+                updateHUD();
+                handleEndGame('ПОБЕДА! ОСОБНЯК ПРОЙДЕН!', `Поздравляем! Вы одолели бабку с ножами и собрали все кубки! Итоговый счёт: ${score} очков.`, 'СЫГРАТЬ ЕЩЁ РАЗ');
+            }
+        }
+
+        // Обновление частиц
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.life--;
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+    }
+
+    // Отрисовка пиксельных элементов
+    function drawBrick(x, y) {
+        ctx.fillStyle = currentLevelIdx === 2 ? '#4c1d95' : '#9b2226';
+        ctx.fillRect(x, y, TILE, TILE);
+        ctx.fillStyle = currentLevelIdx === 2 ? '#6d28d9' : '#bb3e03';
+        ctx.fillRect(x + 2, y + 2, TILE - 4, TILE / 2 - 3);
+        ctx.fillRect(x + 2, y + TILE / 2 + 1, TILE / 2 - 3, TILE / 2 - 3);
+        ctx.fillRect(x + TILE / 2 + 1, y + TILE / 2 + 1, TILE / 2 - 3, TILE / 2 - 3);
+        ctx.strokeStyle = currentLevelIdx === 2 ? '#2e1065' : '#370617';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, TILE, TILE);
+    }
+
+    function drawDoor(d) {
+        ctx.fillStyle = '#5c4033';
+        ctx.fillRect(d.x, d.y, d.w, d.h);
+        ctx.fillStyle = hasTrophy ? '#ffd700' : '#2b1d16';
+        ctx.fillRect(d.x + 4, d.y + 4, d.w - 8, d.h - 4);
+
+        if (hasTrophy) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 10px monospace';
+            ctx.fillText('EXIT', d.x + 5, d.y + 22);
+        } else {
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillRect(d.x + d.w - 11, d.y + 18, 5, 6);
+        }
+    }
+
+    function drawGranny(gr) {
+        const x = Math.round(gr.x);
+        const y = Math.round(gr.y);
+
+        ctx.fillStyle = '#e2e8f0';
+        const bunX = gr.facing === 1 ? x + 2 : x + 18;
+        ctx.fillRect(bunX, y, 8, 8);
+        ctx.fillRect(x + 6, y + 2, 16, 7);
+
+        ctx.fillStyle = '#fed7aa';
+        ctx.fillRect(x + 6, y + 8, 16, 9);
+
+        ctx.fillStyle = '#1e293b';
+        const eyeX = gr.facing === 1 ? x + 16 : x + 7;
+        ctx.fillRect(eyeX, y + 10, 4, 4);
+
+        ctx.fillStyle = '#be185d';
+        ctx.fillRect(x + 4, y + 17, 20, 15);
+        ctx.fillStyle = '#f8fafc';
+        const apronX = gr.facing === 1 ? x + 14 : x + 6;
+        ctx.fillRect(apronX, y + 18, 8, 13);
+
+        ctx.fillStyle = '#fed7aa';
+        if (gr.throwAnim > 0) {
+            const armX = gr.facing === 1 ? x + 20 : x - 2;
+            ctx.fillRect(armX, y + 15, 10, 4);
+        } else {
+            const handX = gr.facing === 1 ? x + 18 : x + 2;
+            ctx.fillRect(handX, y + 18, 8, 4);
+            ctx.fillStyle = '#cbd5e1';
+            const bladeX = gr.facing === 1 ? x + 24 : x - 4;
+            ctx.fillRect(bladeX, y + 12, 3, 9);
+        }
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x + 6, y + 32, 6, 4);
+        ctx.fillRect(x + 16, y + 32, 6, 4);
+    }
+
+    function drawKnife(k) {
+        ctx.save();
+        ctx.translate(k.x + k.w / 2, k.y + k.h / 2);
+        ctx.rotate(k.angle);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(-7, -2, 5, 4);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.beginPath();
+        ctx.moveTo(-2, -3);
+        ctx.lineTo(8, 0);
+        ctx.lineTo(-2, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function drawPlayer(p) {
+        if (p.invuln > 0 && Math.floor(p.invuln / 4) % 2 === 0) return;
+
+        const x = Math.round(p.x);
+        const y = Math.round(p.y);
+
+        if (jetpackFuel > 0) {
+            ctx.fillStyle = '#94a3b8';
+            const jpX = p.facing === 1 ? x - 5 : x + p.w - 3;
+            ctx.fillRect(jpX, y + 10, 8, 16);
+            if (jetpackActive) {
+                ctx.fillStyle = animTick % 4 < 2 ? '#ff9f1c' : '#ffbf69';
+                ctx.fillRect(jpX + 1, y + 26, 6, 8);
+            }
+        }
+
+        ctx.fillStyle = '#e63946';
+        ctx.fillRect(x + 4, y, 18, 6);
+        if (p.facing === 1) ctx.fillRect(x + 12, y + 3, 14, 3);
+        else ctx.fillRect(x, y + 3, 14, 3);
+
+        ctx.fillStyle = '#ffcdb2';
+        ctx.fillRect(x + 5, y + 6, 16, 9);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(p.facing === 1 ? x + 16 : x + 7, y + 8, 3, 3);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(x + 4, y + 15, 18, 10);
+
+        if (hasGun) {
+            ctx.fillStyle = '#cbd5e1';
+            if (p.facing === 1) ctx.fillRect(x + 18, y + 17, 12, 4);
+            else ctx.fillRect(x - 4, y + 17, 12, 4);
+        }
+
+        ctx.fillStyle = '#1d4ed8';
+        const stepOffset = Math.sin(p.walkFrame) * 3;
+        ctx.fillRect(x + 5, y + 25, 7, 9 + stepOffset);
+        ctx.fillRect(x + 14, y + 25, 7, 9 - stepOffset);
+    }
+
+    function draw() {
+        ctx.fillStyle = '#090a0f';
+        ctx.fillRect(0, 0, BASE_W, BASE_H);
+
+        for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                if (map[r][c] === 1) {
+                    drawBrick(c * TILE, r * TILE);
+                }
+            }
+        }
+
+        drawDoor(door);
+
+        const bob = Math.sin(animTick * 0.1) * 2;
+        for (const item of collectibles) {
+            if (item.collected) continue;
+            const ix = item.x;
+            const iy = item.y + bob;
+
+            if (item.type === 'gem' || item.type === 'ruby') {
+                ctx.fillStyle = item.type === 'ruby' ? '#ff4757' : '#38bdf8';
+                ctx.beginPath();
+                ctx.moveTo(ix + 10, iy);
+                ctx.lineTo(ix + 20, iy + 10);
+                ctx.lineTo(ix + 10, iy + 20);
+                ctx.lineTo(ix, iy + 10);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(ix + 7, iy + 6, 4, 4);
+            } else if (item.type === 'trophy') {
+                ctx.fillStyle = animTick % 16 < 8 ? '#ffd700' : '#ffea00';
+                ctx.fillRect(ix + 4, iy + 2, 20, 14);
+                ctx.fillRect(ix + 11, iy + 16, 6, 10);
+                ctx.fillRect(ix + 6, iy + 26, 16, 5);
+                ctx.strokeStyle = '#ffd700';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(ix + 1, iy + 4, 4, 8);
+                ctx.strokeRect(ix + 23, iy + 4, 4, 8);
+            } else if (item.type === 'gun') {
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fillRect(ix + 2, iy + 4, 22, 6);
+                ctx.fillRect(ix + 4, iy + 10, 6, 6);
+                ctx.fillStyle = '#ef4444';
+                ctx.fillRect(ix + 22, iy + 5, 4, 4);
+            } else if (item.type === 'jetpack') {
+                ctx.fillStyle = '#ebcb8b';
+                ctx.fillRect(ix + 2, iy + 2, 8, 22);
+                ctx.fillRect(ix + 14, iy + 2, 8, 22);
+                ctx.fillStyle = '#bf616a';
+                ctx.fillRect(ix + 4, iy + 8, 16, 6);
+            }
+        }
+
+        for (const haz of hazards) {
+            if (haz.type === 'fire') {
+                for (let fx = 0; fx < haz.w; fx += 10) {
+                    const flicker = Math.sin(animTick * 0.3 + fx) * 5;
+                    ctx.fillStyle = '#f97316';
+                    ctx.beginPath();
+                    ctx.moveTo(haz.x + fx, haz.y + haz.h);
+                    ctx.lineTo(haz.x + fx + 5, haz.y + flicker);
+                    ctx.lineTo(haz.x + fx + 10, haz.y + haz.h);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#facc15';
+                    ctx.beginPath();
+                    ctx.moveTo(haz.x + fx + 2, haz.y + haz.h);
+                    ctx.lineTo(haz.x + fx + 5, haz.y + 8 + flicker);
+                    ctx.lineTo(haz.x + fx + 8, haz.y + haz.h);
+                    ctx.fill();
+                }
+            } else if (haz.type === 'spikes') {
+                ctx.fillStyle = '#94a3b8';
+                for (let sx = 0; sx < haz.w; sx += 10) {
+                    ctx.beginPath();
+                    ctx.moveTo(haz.x + sx, haz.y + haz.h);
+                    ctx.lineTo(haz.x + sx + 5, haz.y);
+                    ctx.lineTo(haz.x + sx + 10, haz.y + haz.h);
+                    ctx.fill();
+                }
+            }
+        }
+
+        for (const en of enemies) {
+            if (!en.alive) continue;
+            ctx.fillStyle = '#a855f7';
+            ctx.beginPath();
+            ctx.arc(en.x + 16, en.y + 16, 15, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.fillRect(en.x + 8, en.y + 10, 5, 5);
+            ctx.fillRect(en.x + 19, en.y + 10, 5, 5);
+            ctx.fillStyle = '#7e22ce';
+            const wave = Math.sin(animTick * 0.2) * 3;
+            ctx.fillRect(en.x + 4, en.y + 26 + wave, 6, 6);
+            ctx.fillRect(en.x + 22, en.y + 26 - wave, 6, 6);
+        }
+
+        for (const gr of grannies) {
+            if (gr.alive) drawGranny(gr);
+        }
+
+        for (const k of knives) {
+            drawKnife(k);
+        }
+
+        ctx.fillStyle = '#38bdf8';
+        for (const b of bullets) {
+            ctx.fillRect(b.x, b.y, b.w, b.h);
+        }
+
+        if (gameState === 'PLAYING' || gameState === 'PAUSED') {
+            drawPlayer(player);
+        }
+
+        for (const p of particles) {
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x, p.y, 4, 4);
+        }
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    renderLeaderboard();
+    loadLevel(0);
+    gameLoop();
+};
+</script>
+
+</body>
+</html>
+
+
