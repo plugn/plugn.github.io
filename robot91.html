@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ПК КОРВЕТ — Мультфильм 1991</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: 'Courier New', Courier, monospace; }
+  body { background: #0a0c0e; color: #33ff66; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 12px; }
+  .crt-frame { width: 100%; max-width: 820px; background: #161a1e; border: 3px solid #3c444d; border-radius: 14px; padding: 14px; box-shadow: 0 0 40px rgba(0, 255, 102, 0.12), inset 0 0 20px rgba(0,0,0,0.8); }
+  .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid #2b323b; margin-bottom: 10px; }
+  .brand { font-weight: bold; font-size: 0.95rem; letter-spacing: 1px; color: #9ca3af; }
+  .brand span { color: #33ff66; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { background: #1f262e; color: #33ff66; border: 1px solid #33ff66; padding: 5px 12px; border-radius: 4px; font-size: 0.82rem; font-weight: bold; cursor: pointer; }
+  button:hover { background: #33ff66; color: #0a0c0e; }
+  button.active { background: #064e3b; color: #a7f3d0; }
+  .screen-wrap { position: relative; width: 100%; aspect-ratio: 2 / 1; background: #000; border: 2px solid #2a313a; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .scanlines { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(255,255,255,0) 0px, rgba(255,255,255,0) 2px, rgba(0,0,0,0.28) 3px, rgba(0,0,0,0.28) 4px); }
+  .status-bar { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.82rem; color: #9ca3af; gap: 8px; flex-wrap: wrap; }
+  .basic-line { color: #33ff66; }
+</style>
+</head>
+<body>
+<div class="crt-frame">
+  <div class="header">
+    <div class="brand">ПК8010 <span>«КОРВЕТ»</span> | БЕЙСИК-80 (512×256)</div>
+    <div class="controls">
+      <button id="replayBtn">▶ RUN (Сначала)</button>
+      <button id="flickerBtn" class="active">⚡ Цикл перерисовки: ВКЛ</button>
+      <button id="soundBtn" class="active">🔊 Спикер: ВКЛ</button>
+    </div>
+  </div>
+  <div class="screen-wrap">
+    <canvas id="korvet" width="512" height="256"></canvas>
+    <div class="scanlines"></div>
+  </div>
+  <div class="status-bar">
+    <div class="basic-line" id="basicLine">10 REM СЦЕНА 1: ПОЯВЛЕНИЕ ИЗ ТЕМНОТЫ</div>
+    <div>КАДР: <span id="frameCounter">0</span></div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('korvet');
+const ctx = canvas.getContext('2d');
+const basicLineEl = document.getElementById('basicLine');
+const frameCounterEl = document.getElementById('frameCounter');
+const flickerBtn = document.getElementById('flickerBtn');
+const soundBtn = document.getElementById('soundBtn');
+
+const W = 512, H = 256;
+let frame = 0;
+let flickerMode = true;
+let soundOn = true;
+let audioCtx = null;
+
+function beep(freq, dur) {
+  if (!soundOn) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+
+function resetAnimation() {
+  frame = 0;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, W, H);
+}
+
+function bLine(x1, y1, x2, y2, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(Math.round(x1), Math.round(y1));
+  ctx.lineTo(Math.round(x2), Math.round(y2));
+  ctx.stroke();
+}
+
+function bRect(x, y, w, h, color, fill = true) {
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  if (fill) ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  else ctx.strokeRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+
+// Слой 1: Корпус вертолёта и открытый проём узкой прямоугольной двери
+function drawHelicopterBody(cx, cy, rotorPhase, alphaReveal) {
+  ctx.save();
+  ctx.globalAlpha = alphaReveal;
+
+  // Хвостовая балка
+  bLine(cx + 38, cy - 4, cx + 98, cy - 8, '#9ca3af');
+  bLine(cx + 38, cy + 5, cx + 98, cy - 2, '#9ca3af');
+  bLine(cx + 98, cy - 8, cx + 98, cy - 2, '#9ca3af');
+
+  // Малый хвостовой винт
+  const tailR = 11 * Math.cos(rotorPhase * 1.7);
+  bLine(cx + 98, cy - 5 - tailR, cx + 98, cy - 5 + tailR, '#ffffff');
+  bLine(cx + 95, cy - 5, cx + 101, cy - 5, '#d1d5db');
+
+  // Полозья шасси
+  bLine(cx - 24, cy + 20, cx - 24, cy + 29, '#9ca3af');
+  bLine(cx + 22, cy + 20, cx + 22, cy + 29, '#9ca3af');
+  bLine(cx - 38, cy + 29, cx + 36, cy + 29, '#d1d5db');
+  bLine(cx - 38, cy + 29, cx - 44, cy + 25, '#d1d5db');
+
+  // Основной корпус: CIRCLE (cx, cy), R, серый, горизонтальный аспект
+  ctx.fillStyle = '#7b848f';
+  ctx.strokeStyle = '#d1d5db';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 46, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Кабина пилота
+  ctx.fillStyle = '#1f2937';
+  ctx.beginPath();
+  ctx.ellipse(cx - 27, cy - 3, 14, 11, -0.2, Math.PI * 0.55, Math.PI * 1.45);
+  ctx.fill();
+  ctx.strokeStyle = '#e5e7eb';
+  ctx.stroke();
+
+  // Главный несущий винт
+  bLine(cx, cy - 22, cx, cy - 31, '#d1d5db');
+  const mainSpan = 74 * Math.abs(Math.sin(rotorPhase));
+  bLine(cx - mainSpan, cy - 31, cx + mainSpan, cy - 31, '#ffffff');
+
+  // Проём двери: узкий вертикальный прямоугольник (сжатый по ширине)
+  const doorX = Math.round(cx - 3);
+  const doorY = Math.round(cy - 13);
+  const doorW = 14;
+  const doorH = 26;
+  bRect(doorX, doorY, doorW, doorH, '#000000', true);
+  bRect(doorX - 1, doorY - 1, doorW + 2, doorH + 2, '#d1d5db', false);
+
+  ctx.restore();
+}
+
+// Слой 3: Белая прямоугольная дверь-купе поверх проёма (перекрывает вошедшего робота)
+function drawSlidingDoor(cx, cy, doorOpenCols, alphaReveal) {
+  ctx.save();
+  ctx.globalAlpha = alphaReveal;
+
+  const doorX = Math.round(cx - 3);
+  const doorY = Math.round(cy - 13);
+  const doorW = 14;
+  const doorH = 26;
+
+  // Белые вертикальные линии по высоте прямоугольной двери вытесняются чёрными при открытии
+  const closedCols = Math.max(0, doorW - doorOpenCols);
+  for (let col = 0; col < closedCols; col++) {
+    const lx = doorX + doorOpenCols + col;
+    bLine(lx, doorY, lx, doorY + doorH, '#ffffff');
+  }
+  bRect(doorX - 1, doorY - 1, doorW + 2, doorH + 2, '#d1d5db', false);
+
+  ctx.restore();
+}
+
+// Верёвочная лестница от нижней кромки двери до земли
+function drawLadder(lx, topY, currentBottomY) {
+  if (topY >= currentBottomY) return;
+  bLine(lx - 4, topY, lx - 4, currentBottomY, '#fbbf24');
+  bLine(lx + 4, topY, lx + 4, currentBottomY, '#fbbf24');
+
+  for (let y = topY + 6; y <= currentBottomY; y += 8) {
+    bLine(lx - 4, y, lx + 4, y, '#fef08a');
+  }
+}
+
+// Ретро-робот, поднимающийся снаружи поверх корпуса вертолёта прямо в проём двери
+function drawRobot(rx, footY, stepPhase) {
+  const swing = Math.sin(stepPhase) * 2.5;
+  // Ноги
+  bLine(rx - 3, footY - 8, rx - 3, footY - (swing > 0 ? 3 : 0), '#38bdf8');
+  bLine(rx + 3, footY - 8, rx + 3, footY - (swing < 0 ? 3 : 0), '#38bdf8');
+  // Туловище (подогнано под ширину прямоугольной двери)
+  bRect(rx - 5, footY - 19, 10, 11, '#e5e7eb', true);
+  bRect(rx - 3, footY - 17, 6, 4, '#0284c7', true);
+  // Руки
+  bLine(rx - 5, footY - 17, rx - 7, footY - 22 + swing, '#9ca3af');
+  bLine(rx + 5, footY - 17, rx + 7, footY - 22 - swing, '#9ca3af');
+  // Голова и антенна
+  bRect(rx - 4, footY - 26, 8, 6, '#d1d5db', true);
+  bLine(rx - 2, footY - 24, rx - 1, footY - 24, '#ef4444');
+  bLine(rx + 1, footY - 24, rx + 2, footY - 24, '#ef4444');
+  bLine(rx, footY - 26, rx, footY - 30, '#fbbf24');
+}
+
+function updateAndDraw() {
+  frame++;
+  frameCounterEl.textContent = frame;
+
+  if (flickerMode) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+    ctx.fillRect(0, 0, W, H);
+    if (frame < 110 && frame % 2 === 0) {
+      ctx.fillStyle = '#000000';
+      for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 2);
+    }
+  } else {
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Линия земли
+  bLine(0, 238, W, 238, '#1f2937');
+
+  const centerX = 248;
+  const centerY = 112;
+  const doorWidth = 14;
+  const doorBottomY = centerY + 13; // Нижний порог дверного проёма
+  const ladderX = centerX + 4;      // Ось узкой прямоугольной двери (cx - 3 + 7)
+  const groundY = 236;
+
+  let heliX = centerX;
+  let heliY = centerY;
+  let doorOpen = 0;
+  let alpha = 1;
+
+  if (frame <= 140) {
+    const t = frame / 140;
+    heliX = 565 - t * (565 - centerX);
+    alpha = Math.min(1, 0.25 + t * 0.85);
+    basicLineEl.textContent = '10 REM ВЫЛЕТ ИЗ-ЗА ПРАВОГО КРАЯ (CIRCLE + LINE)';
+    if (frame % 12 === 0) beep(140, 0.03);
+    drawHelicopterBody(heliX, heliY, frame * 0.45, alpha);
+    drawSlidingDoor(heliX, heliY, doorOpen, alpha);
+
+  } else if (frame <= 180) {
+    basicLineEl.textContent = '20 REM ЗАВИСАНИЕ ПО ЦЕНТРУ (ЭТО ТОЧНО ВЕРТОЛЁТ!)';
+    if (frame % 14 === 0) beep(160, 0.03);
+    drawHelicopterBody(heliX, heliY, frame * 0.45, alpha);
+    drawSlidingDoor(heliX, heliY, doorOpen, alpha);
+
+  } else if (frame <= 220) {
+    const t = (frame - 180) / 40;
+    doorOpen = Math.round(t * doorWidth);
+    basicLineEl.textContent = '30 FOR X=0 TO 14: LINE (DX+X,DY)-(DX+X,DY+26),0: NEXT X';
+    if (frame % 8 === 0) beep(420 + doorOpen * 16, 0.025);
+    drawHelicopterBody(heliX, heliY, frame * 0.45, alpha);
+    drawSlidingDoor(heliX, heliY, doorOpen, alpha);
+
+  } else if (frame <= 280) {
+    doorOpen = doorWidth;
+    const t = (frame - 220) / 60;
+    const ladderEnd = doorBottomY + t * (groundY - doorBottomY);
+    basicLineEl.textContent = '40 REM СПУСК ВЕРЁВОЧНОЙ ЛЕСТНИЦЫ ДО ЗЕМЛИ';
+    if (frame % 10 === 0) beep(300, 0.02);
+    drawHelicopterBody(heliX, heliY, frame * 0.45, alpha);
+    drawLadder(ladderX, doorBottomY, ladderEnd);
+    drawSlidingDoor(heliX, heliY, doorOpen, alpha);
+
+  } else if (frame <= 430) {
+    // Робот поднимается снаружи поверх корпуса вертолёта прямо в открытый дверной проём!
+    doorOpen = doorWidth;
+    const t = (frame - 280) / 150;
+    const robotFootY = groundY - t * (groundY - doorBottomY);
+    basicLineEl.textContent = '50 REM РОБОТ ПОДНИМАЕТСЯ ПОВЕРХ КОРПУСА В ПРОЁМ ДВЕРИ';
+    if (frame % 9 === 0) beep(520 + Math.round(t * 260), 0.03);
+
+    // 1. Сначала рисуем корпус и открытый проём двери
+    drawHelicopterBody(heliX, heliY, frame * 0.45, alpha);
+    // 2. Затем лестницу (от порога двери до ног робота — пройденное затирается)
+    drawLadder(ladderX, doorBottomY, robotFootY - 2);
+    // 3. Поверх вертолёта рисуем самого робота, заходящего в дверной проём
+    drawRobot(ladderX, robotFootY, frame * 0.25);
+    drawSlidingDoor(heliX, heliY, doorOpen, alpha);
+
+  } else if (frame <= 470) {
+    // Белая дверь-купе задвигается и перекрывает робота в проёме!
+    const t = (frame - 430) / 40;
+    doorOpen = Math.round((1 - t) * doorWidth);
+    basicLineEl.textContent = '60 REM ДВЕРЬ ЗАКРЫВАЕТСЯ И СКРЫВАЕТ РОБОТА';
+    if (frame % 8 === 0) beep(680 - (doorWidth - doorOpen) * 16, 0.025);
+
+    drawHelicopterBody(heliX, heliY, frame * 0.45, alpha);
+    // Робот стоит в проёме, а задвигающаяся белая дверь перекрывает его
+    drawRobot(ladderX, doorBottomY, 0);
+    drawSlidingDoor(heliX, heliY, doorOpen, alpha);
+
+  } else if (frame <= 610) {
+    doorOpen = 0;
+    const t = (frame - 470) / 140;
+    heliX = centerX - t * (centerX + 115);
+    basicLineEl.textContent = '70 REM УЛЁТ ЗА ЛЕВУЮ ГРАНИЦУ ЭКРАНА';
+    if (frame % 12 === 0) beep(150, 0.03);
+    drawHelicopterBody(heliX, heliY, frame * 0.45, alpha);
+    drawSlidingDoor(heliX, heliY, doorOpen, alpha);
+
+  } else {
+    basicLineEl.textContent = '80 GOTO 10 : REM КОНЕЦ МУЛЬТФИЛЬМА (1991)';
+    if (frame > 655) resetAnimation();
+  }
+
+  requestAnimationFrame(updateAndDraw);
+}
+
+document.getElementById('replayBtn').onclick = resetAnimation;
+flickerBtn.onclick = () => {
+  flickerMode = !flickerMode;
+  flickerBtn.textContent = flickerMode ? '⚡ Цикл перерисовки: ВКЛ' : '⚡ Цикл перерисовки: ВЫКЛ';
+  flickerBtn.classList.toggle('active', flickerMode);
+};
+soundBtn.onclick = () => {
+  soundOn = !soundOn;
+  soundBtn.textContent = soundOn ? '🔊 Спикер: ВКЛ' : '🔇 Спикер: ВЫКЛ';
+  soundBtn.classList.toggle('active', soundOn);
+};
+
+resetAnimation();
+updateAndDraw();
+</script>
+</body>
+</html>
