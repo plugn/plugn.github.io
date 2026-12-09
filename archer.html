@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ARCHER.BAS (1994) — QBasic EGA Text Mode</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  body {
+    background: #141414;
+    color: #ffffff;
+    font-family: 'Courier New', Courier, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 12px;
+  }
+  .monitor {
+    width: 100%;
+    max-width: 880px;
+    background: #232323;
+    border: 3px solid #555555;
+    border-radius: 10px;
+    padding: 12px;
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.85);
+  }
+  .top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #444;
+    font-size: 0.85rem;
+    color: #aaaaaa;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .top-bar strong { color: #ffffff; }
+  .btns { display: flex; gap: 8px; }
+  button {
+    background: #3a3a3a;
+    color: #ffffff;
+    border: 1px solid #777777;
+    padding: 4px 10px;
+    font-family: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  button:hover { background: #ffffff; color: #1a1a1a; }
+  /* Аутентичный темно-серый EGA фон (COLOR 15, 8) */
+  .ega-screen {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    background: #424242;
+    border: 2px solid #6e6e6e;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+  .touch-controls {
+    display: none;
+    grid-template-columns: 1fr 2fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .touch-controls button {
+    padding: 12px;
+    font-size: 1rem;
+    font-weight: bold;
+  }
+  @media (max-width: 720px) {
+    .touch-controls { display: grid; }
+  }
+  .hint {
+    margin-top: 8px;
+    text-align: center;
+    font-size: 0.8rem;
+    color: #9e9e9e;
+  }
+</style>
+</head>
+<body>
+<div class="monitor">
+  <div class="top-bar">
+    <div><strong>QBasic 1.1</strong> — ARCHER.BAS (SCREEN 0: 80×25, COLOR 15, 8)</div>
+    <div class="btns">
+      <button id="tapeBtn">📼 LOAD "" (TAPE)</button>
+      <button id="soundBtn">🔊 PC SPEAKER: ON</button>
+      <button id="resetBtn">↻ RESTART (F5)</button>
+    </div>
+  </div>
+  <div class="ega-screen">
+    <canvas id="ega" width="800" height="500"></canvas>
+  </div>
+  <div class="touch-controls">
+    <button id="btnLeft">◄ ВЛЕВО</button>
+    <button id="btnFire">ПРОБЕЛ (ВЫСТРЕЛ ↑)</button>
+    <button id="btnRight">ВПРАВО ►</button>
+  </div>
+  <div class="hint">Управление: [←] [→] — позиция стрелки-пушки | [ПРОБЕЛ] — выстрел вверх (10 попыток)</div>
+</div>
+
+<script>
+const canvas = document.getElementById('ega');
+const ctx = canvas.getContext('2d');
+const soundBtn = document.getElementById('soundBtn');
+
+// Сетка стандартного текстового режима EGA: 80 колонок x 25 строк
+const COLS = 80;
+const ROWS = 25;
+const CELL_W = canvas.width / COLS;   // 10px
+const CELL_H = canvas.height / ROWS;  // 20px
+const MAX_ATTEMPTS = 10;
+
+let score = 0;
+let roundAttempt = 0; // Номер текущей попытки (от 1 до 10)
+let gameOver = false;
+let soundOn = true;
+let audioCtx = null;
+
+// Состояние сплеш-скрина ZX Spectrum (загрузка с кассеты)
+const splash = {
+  active: true,
+  phase: 'IDLE', // 'IDLE' -> 'PILOT' -> 'HEADER' -> 'DATA' -> 'READY'
+  timer: 0,
+  progress: 0,
+  soundTick: 0
+};
+
+// Игровое состояние
+const player = {
+  col: 40,
+  row: 23 // Нижний край экрана
+};
+
+const arrow = {
+  active: false,
+  col: 40,
+  row: 22,
+  moveTimer: 0,
+  moveInterval: 0.022 // Скорость полета стрелы вверх (сек на клетку)
+};
+
+const target = {
+  state: 'WAIT', // 'WAIT' | 'FLYING' | 'BLINKING'
+  waitTimer: 2.0,
+  col: 79,
+  row: 10,
+  moveTimer: 0,
+  moveInterval: 0.06,
+  blinkTimer: 0,
+  blinkCount: 0,
+  blinkVisible: true
+};
+
+// Простой синтезатор PC Speaker (QBasic SOUND freq, duration)
+function qbSound(freq, dur, vol = 0.035) {
+  if (!soundOn) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+
+function startTapeLoad() {
+  splash.active = true;
+  splash.phase = 'PILOT';
+  splash.timer = 0;
+  splash.progress = 0;
+  splash.soundTick = 0;
+  qbSound(806, 0.12, 0.03);
+}
+
+function finishSplashAndStart() {
+  splash.active = false;
+  resetGame();
+}
+
+function finishGame() {
+  gameOver = true;
+  arrow.active = false;
+  target.state = 'WAIT';
+  // Финальный аккорд в духе QBasic PLAY
+  qbSound(523, 0.08);
+  setTimeout(() => qbSound(659, 0.08), 90);
+  setTimeout(() => qbSound(784, 0.16), 180);
+}
+
+function scheduleNextTarget() {
+  if (roundAttempt >= MAX_ATTEMPTS) {
+    finishGame();
+    return;
+  }
+  target.state = 'WAIT';
+  // Произвольный таймаут от 1 до 10 секунд (как в оригинале: INT(RND * 10) + 1)
+  target.waitTimer = 1 + Math.random() * 9;
+}
+
+function spawnTarget() {
+  if (roundAttempt >= MAX_ATTEMPTS) {
+    finishGame();
+    return;
+  }
+  roundAttempt++;
+  target.state = 'FLYING';
+  target.col = COLS - 1; // Вылет от правой границы (колонка 79)
+  // Высота 30% - 90% от высоты вьюпорта сверху
+  const minRow = Math.floor(ROWS * 0.28);
+  const maxRow = Math.floor(ROWS * 0.86);
+  target.row = minRow + Math.floor(Math.random() * (maxRow - minRow + 1));
+  // Неожиданная рандомная скорость
+  target.moveInterval = 0.025 + Math.random() * 0.105;
+  target.moveTimer = 0;
+  qbSound(220, 0.04);
+}
+
+function fireArrow() {
+  if (splash.active) {
+    if (splash.phase === 'IDLE') {
+      startTapeLoad();
+    } else if (splash.phase === 'READY') {
+      finishSplashAndStart();
+    } else {
+      // Повторный пробел во время загрузки — сразу запускает игру
+      finishSplashAndStart();
+    }
+    return;
+  }
+  if (gameOver) {
+    resetGame();
+    return;
+  }
+  if (arrow.active) return;
+  arrow.active = true;
+  arrow.col = player.col;
+  arrow.row = player.row - 1;
+  arrow.moveTimer = 0;
+  qbSound(650, 0.05);
+}
+
+function triggerHit() {
+  arrow.active = false;
+  target.state = 'BLINKING';
+  target.blinkTimer = 0;
+  target.blinkCount = 0;
+  target.blinkVisible = true;
+  score += 10;
+  // Победная трель в духе QBasic PLAY
+  qbSound(880, 0.06);
+  setTimeout(() => qbSound(1175, 0.08), 65);
+}
+
+function resetGame() {
+  score = 0;
+  roundAttempt = 0;
+  gameOver = false;
+  player.col = 40;
+  arrow.active = false;
+  scheduleNextTarget();
+}
+
+// Отрисовка одного символа CP437 в сетке 80x25
+function drawChar(col, row, ch, fg = '#ffffff', bg = null) {
+  if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return;
+  const x = col * CELL_W;
+  const y = row * CELL_H;
+  if (bg) {
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y, CELL_W, CELL_H);
+  }
+  ctx.fillStyle = fg;
+  ctx.fillText(ch, x + CELL_W / 2, y + CELL_H / 2 + 1);
+}
+
+function drawString(startCol, row, str, fg = '#ffffff', bg = null) {
+  for (let i = 0; i < str.length; i++) {
+    drawChar(startCol + i, row, str[i], fg, bg);
+  }
+}
+
+// Аутентичные символы CP437: CHR$(1) белая рожица ☺ и CHR$(2) чёрная инвертированная рожица ☻
+function drawSmiley(col, row, inverted) {
+  const x = col * CELL_W + CELL_W / 2;
+  const y = row * CELL_H + CELL_H / 2;
+  const r = Math.min(CELL_W, CELL_H) * 0.44;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (inverted) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  const faceColor = inverted ? '#222222' : '#ffffff';
+  ctx.fillStyle = faceColor;
+  ctx.strokeStyle = faceColor;
+
+  ctx.fillRect(Math.round(x - 2.5), Math.round(y - 2.5), 1.6, 2);
+  ctx.fillRect(Math.round(x + 1.0), Math.round(y - 2.5), 1.6, 2);
+
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(x, y + 0.5, r * 0.52, 0.2 * Math.PI, 0.8 * Math.PI);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Обновление анимации и звука загрузки с кассеты ZX Spectrum
+function updateSplash(dt) {
+  if (splash.phase === 'IDLE' || splash.phase === 'READY') return;
+
+  splash.timer += dt;
+  splash.soundTick += dt;
+
+  if (splash.phase === 'PILOT') {
+    // Ровный пилот-тон (806 Гц) и широкие красно-голубые полосы бордюра
+    if (splash.soundTick >= 0.06) {
+      splash.soundTick = 0;
+      qbSound(806, 0.065, 0.025);
+    }
+    if (splash.timer >= 1.1) {
+      splash.phase = 'HEADER';
+      splash.timer = 0;
+      qbSound(1650, 0.05, 0.03);
+    }
+  } else if (splash.phase === 'HEADER') {
+    // Короткая пачка заголовка "Program: ARCHER"
+    if (splash.soundTick >= 0.03) {
+      splash.soundTick = 0;
+      qbSound(Math.random() > 0.5 ? 1750 : 920, 0.035, 0.028);
+    }
+    if (splash.timer >= 0.55) {
+      splash.phase = 'DATA';
+      splash.timer = 0;
+    }
+  } else if (splash.phase === 'DATA') {
+    // Основная загрузка экрана SCREEN$ (2.6 сек): частые жёлто-синие полосы и цифровой треск
+    splash.progress = Math.min(1, splash.timer / 2.6);
+    if (splash.soundTick >= 0.025) {
+      splash.soundTick = 0;
+      const freq = Math.random() > 0.45 ? 1850 : 940;
+      qbSound(freq, 0.03, 0.028);
+    }
+    if (splash.progress >= 1) {
+      splash.phase = 'READY';
+      splash.timer = 0;
+      qbSound(1046, 0.12, 0.03);
+    }
+  }
+}
+
+// Рендер сплеш-скрина в стиле ZX Spectrum 48K
+function renderSplash() {
+  const borderX = 64;
+  const borderY = 44;
+  const scrW = canvas.width - borderX * 2;  // 672
+  const scrH = canvas.height - borderY * 2; // 412
+
+  // 1. Бордюр ZX Spectrum (полосы при загрузке с ленты)
+  if (splash.phase === 'IDLE' || splash.phase === 'READY') {
+    ctx.fillStyle = '#d7d7d7'; // Классический светло-серый бордюр Sinclair
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  } else if (splash.phase === 'PILOT' || splash.phase === 'HEADER') {
+    // Широкие красно-голубые (RED / CYAN) полосы пилот-тона
+    const stripeH = 26;
+    const shift = Math.floor(performance.now() / 35) % (stripeH * 2);
+    for (let y = -stripeH * 2; y < canvas.height + stripeH * 2; y += stripeH) {
+      const idx = Math.floor((y + shift) / stripeH);
+      ctx.fillStyle = idx % 2 === 0 ? '#d70000' : '#00d7d7';
+      ctx.fillRect(0, y, canvas.width, stripeH);
+    }
+  } else if (splash.phase === 'DATA') {
+    // Частые жёлто-синие (YELLOW / BLUE) полосы загрузки блока данных
+    let y = 0;
+    while (y < canvas.height) {
+      const h = 4 + Math.floor(Math.random() * 11);
+      ctx.fillStyle = Math.random() > 0.5 ? '#d7d700' : '#0000d7';
+      ctx.fillRect(0, y, canvas.width, h);
+      y += h;
+    }
+  }
+
+  // 2. Внутренний экран ZX Spectrum (256x192 в масштабе)
+  ctx.fillStyle = splash.phase === 'IDLE' ? '#d7d7d7' : '#000000';
+  ctx.fillRect(borderX, borderY, scrW, scrH);
+
+  if (splash.phase === 'IDLE') {
+    // Стартовый экран ZX Spectrum: © 1982 Sinclair Research Ltd и приглашение нажать ПРОБЕЛ
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 20px "Courier New", Courier, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('© 1982 Sinclair Research Ltd', borderX + 24, borderY + scrH - 44);
+
+    // Фирменная радужная диагональная полоска ZX Spectrum в правом нижнем углу экрана
+    const rainbow = ['#d70000', '#d7d700', '#00d700', '#00d7d7'];
+    rainbow.forEach((col, idx) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      const baseX = borderX + scrW - 140 + idx * 24;
+      ctx.moveTo(baseX, borderY + scrH);
+      ctx.lineTo(baseX + 24, borderY + scrH);
+      ctx.lineTo(baseX + 74, borderY + scrH - 50);
+      ctx.lineTo(baseX + 50, borderY + scrH - 50);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    // Мигающий курсор-приглашение LOAD ""
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 24px "Courier New", Courier, monospace';
+    ctx.fillText('TAPE LOADER: ARCHER (1994)', canvas.width / 2, borderY + 115);
+
+    const blink = Math.floor(performance.now() / 420) % 2 === 0;
+    if (blink) {
+      ctx.fillStyle = '#0000d7';
+      ctx.fillText('НАЖМИТЕ [ПРОБЕЛ] ДЛЯ LOAD ""', canvas.width / 2, borderY + 185);
+    }
+    return;
+  }
+
+  // Строка заголовка кассеты вверху экрана Spectrum
+  ctx.font = 'bold 20px "Courier New", Courier, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#00d7d7';
+  if (splash.phase !== 'PILOT') {
+    ctx.fillText('Program: ARCHER', borderX + 18, borderY + 14);
+  }
+  if (splash.phase === 'DATA' || splash.phase === 'READY') {
+    ctx.fillStyle = '#d7d700';
+    ctx.fillText('Bytes: ARCHER_SCR', borderX + 18, borderY + 38);
+  }
+
+  // Построчная загрузка пиксельного логотипа ARCHER и атрибутов (как SCREEN$ в Spectrum)
+  const revealRatio = splash.phase === 'READY' ? 1 : (splash.phase === 'DATA' ? splash.progress : 0);
+  if (revealRatio > 0) {
+    ctx.save();
+    const logoTop = borderY + 95;
+    const logoH = 225;
+    ctx.beginPath();
+    ctx.rect(borderX + 10, logoTop, scrW - 20, logoH * revealRatio);
+    ctx.clip();
+
+    // Пиксельный блок-логотип ARCHER в палитре ZX Spectrum BRIGHT
+    const bannerX = borderX + 46;
+    const bannerY = logoTop + 12;
+    const bannerW = scrW - 92;
+    const bannerH = 128;
+
+    // Полосатый фон баннера в стиле Spectrum атрибутов 8x8
+    const attrColors = ['#d70000', '#d7d700', '#00d700', '#00d7d7'];
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = attrColors[i];
+      ctx.fillRect(bannerX, bannerY + i * (bannerH / 4), bannerW, bannerH / 4);
+    }
+
+    // Внутренняя чёрная плашка и крупная надпись ARCHER
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(bannerX + 14, bannerY + 14, bannerW - 28, bannerH - 28);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 92px "Courier New", Courier, monospace';
+    // Двойной контур для пиксельной выразительности
+    ctx.fillStyle = '#00d7d7';
+    ctx.fillText('ARCHER', canvas.width / 2 + 4, bannerY + bannerH / 2 + 4);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('ARCHER', canvas.width / 2, bannerY + bannerH / 2);
+
+    // Декоративная сцена под логотипом: стрела снизу целится в рожицу ZX Spectrum
+    ctx.font = 'bold 26px "Courier New", Courier, monospace';
+    ctx.fillStyle = '#00ff00';
+    ctx.fillText('↑          ☺', canvas.width / 2, bannerY + bannerH + 34);
+
+    ctx.fillStyle = '#d7d7d7';
+    ctx.font = 'bold 17px "Courier New", Courier, monospace';
+    ctx.fillText('© 1994 QBASIC / ZX SPECTRUM EDITION', canvas.width / 2, bannerY + bannerH + 68);
+
+    ctx.restore();
+  }
+
+  // Надпись о готовности после окончания загрузки кассеты
+  if (splash.phase === 'READY') {
+    const blink = Math.floor(performance.now() / 380) % 2 === 0;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 22px "Courier New", Courier, monospace';
+    ctx.fillStyle = blink ? '#ffff00' : '#00ffff';
+    ctx.fillText('LOADED! PRESS [SPACE] TO START', canvas.width / 2, borderY + scrH - 28);
+  }
+}
+
+function update(dt) {
+  if (splash.active) {
+    updateSplash(dt);
+    return;
+  }
+  if (gameOver) return;
+
+  // Полет стрелы (CHR$(24) '↑') вертикально вверх
+  if (arrow.active) {
+    arrow.moveTimer += dt;
+    while (arrow.moveTimer >= arrow.moveInterval && arrow.active) {
+      arrow.moveTimer -= arrow.moveInterval;
+      arrow.row--;
+
+      if (target.state === 'FLYING' && arrow.col === target.col && Math.abs(arrow.row - target.row) <= 1) {
+        triggerHit();
+        break;
+      }
+
+      if (arrow.row < 1) {
+        arrow.active = false;
+        qbSound(130, 0.06);
+      }
+    }
+  }
+
+  // Логика цели (CHR$(1) -> CHR$(2))
+  if (target.state === 'WAIT') {
+    target.waitTimer -= dt;
+    if (target.waitTimer <= 0) {
+      spawnTarget();
+    }
+  } else if (target.state === 'FLYING') {
+    target.moveTimer += dt;
+    while (target.moveTimer >= target.moveInterval && target.state === 'FLYING') {
+      target.moveTimer -= target.moveInterval;
+      target.col--;
+
+      if (arrow.active && arrow.col === target.col && Math.abs(arrow.row - target.row) <= 1) {
+        triggerHit();
+        break;
+      }
+
+      // Ушла за левую границу экрана — попытка засчитана, переход к следующей
+      if (target.col < 0) {
+        scheduleNextTarget();
+      }
+    }
+  } else if (target.state === 'BLINKING') {
+    target.blinkTimer += dt;
+    if (target.blinkTimer >= 0.14) {
+      target.blinkTimer = 0;
+      target.blinkVisible = !target.blinkVisible;
+      if (target.blinkVisible) {
+        qbSound(980, 0.03);
+      } else {
+        target.blinkCount++;
+        if (target.blinkCount >= 3) {
+          scheduleNextTarget();
+        }
+      }
+    }
+  }
+}
+
+function render() {
+  if (splash.active) {
+    renderSplash();
+    return;
+  }
+
+  // Темно-серый фон EGA (COLOR 15, 8)
+  ctx.fillStyle = '#424242';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.font = 'bold 16px "Courier New", Courier, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Верхняя информационная строка: название, счётчик попыток 1..10 и плашка [SCORE: X]
+  drawString(2, 0, 'ARCHER', '#ffffff');
+  const tryLabel = `[TRY: ${Math.min(MAX_ATTEMPTS, roundAttempt + (target.state === 'WAIT' && !gameOver ? 1 : 0))}/${MAX_ATTEMPTS}]`;
+  drawString(Math.floor((COLS - tryLabel.length) / 2), 0, tryLabel, '#cccccc');
+  const scoreLabel = `[SCORE: ${score}]`;
+  drawString(COLS - scoreLabel.length - 1, 0, scoreLabel, '#ffffff', '#2b2b2b');
+
+  // Нижняя линия / основание тира (псевдографика CP437)
+  for (let c = 0; c < COLS; c++) {
+    drawChar(c, 24, '▀', '#7a7a7a');
+  }
+
+  // Пушка игрока: символ "arrow up" (CHR$(24) ↑)
+  drawChar(player.col, player.row, '↑', '#ffffff');
+
+  // Летящий снаряд из точки пушки
+  if (arrow.active) {
+    drawChar(arrow.col, arrow.row, '↑', '#ffffff');
+  }
+
+  // Цель: белая рожица CHR$(1) или инвертированная чёрная рожица CHR$(2) при попадании
+  if (!gameOver) {
+    if (target.state === 'FLYING') {
+      drawSmiley(target.col, target.row, false);
+    } else if (target.state === 'BLINKING' && target.blinkVisible) {
+      drawSmiley(target.col, target.row, true);
+    }
+  } else {
+    // Финальная ASCII-рамка QBasic по завершении 10 попыток
+    const boxW = 38;
+    const boxH = 9;
+    const startCol = Math.floor((COLS - boxW) / 2);
+    const startRow = 7;
+
+    for (let r = 0; r < boxH; r++) {
+      for (let c = 0; c < boxW; c++) {
+        let ch = ' ';
+        if (r === 0 && c === 0) ch = '╔';
+        else if (r === 0 && c === boxW - 1) ch = '╗';
+        else if (r === boxH - 1 && c === 0) ch = '╚';
+        else if (r === boxH - 1 && c === boxW - 1) ch = '╝';
+        else if (r === 0 || r === boxH - 1) ch = '═';
+        else if (c === 0 || c === boxW - 1) ch = '║';
+        drawChar(startCol + c, startRow + r, ch, '#ffffff', '#222222');
+      }
+    }
+
+    const line1 = 'GAME OVER — 10 ATTEMPTS DONE';
+    const line2 = `FINAL SCORE: ${score} / ${MAX_ATTEMPTS * 10}`;
+    const line3 = 'PRESS [SPACE] TO PLAY AGAIN';
+    drawString(Math.floor((COLS - line1.length) / 2), startRow + 2, line1, '#ffffff', '#222222');
+    drawString(Math.floor((COLS - line2.length) / 2), startRow + 4, line2, '#ffffff', '#222222');
+    drawString(Math.floor((COLS - line3.length) / 2), startRow + 6, line3, '#bbbbbb', '#222222');
+  }
+}
+
+// Управление клавиатурой
+const keys = { left: false, right: false };
+let keyRepeatTimer = 0;
+
+window.addEventListener('keydown', e => {
+  if (['ArrowLeft', 'ArrowRight', 'Space', ' '].includes(e.key)) {
+    e.preventDefault();
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+    if (!keys.left && !gameOver && !splash.active) {
+      player.col = Math.max(0, player.col - 1);
+      keyRepeatTimer = 0.16;
+    }
+    keys.left = true;
+  } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+    if (!keys.right && !gameOver && !splash.active) {
+      player.col = Math.min(COLS - 1, player.col + 1);
+      keyRepeatTimer = 0.16;
+    }
+    keys.right = true;
+  } else if (e.key === ' ' || e.code === 'Space') {
+    fireArrow();
+  }
+});
+
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+});
+
+// Клик по экрану во время сплеш-скрина также запускает LOAD "" или старт игры
+canvas.addEventListener('pointerdown', () => {
+  if (splash.active) fireArrow();
+});
+
+// Сенсорные кнопки для мобильных экранов
+document.getElementById('btnLeft').addEventListener('pointerdown', () => {
+  if (!gameOver && !splash.active) player.col = Math.max(0, player.col - 1);
+});
+document.getElementById('btnRight').addEventListener('pointerdown', () => {
+  if (!gameOver && !splash.active) player.col = Math.min(COLS - 1, player.col + 1);
+});
+document.getElementById('btnFire').addEventListener('pointerdown', fireArrow);
+
+document.getElementById('tapeBtn').onclick = startTapeLoad;
+document.getElementById('resetBtn').onclick = () => {
+  splash.active = false;
+  resetGame();
+};
+soundBtn.onclick = () => {
+  soundOn = !soundOn;
+  soundBtn.textContent = soundOn ? '🔊 PC SPEAKER: ON' : '🔇 PC SPEAKER: OFF';
+};
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+
+  if (!splash.active && !gameOver && (keys.left || keys.right)) {
+    keyRepeatTimer -= dt;
+    if (keyRepeatTimer <= 0) {
+      keyRepeatTimer = 0.035;
+      if (keys.left) player.col = Math.max(0, player.col - 1);
+      if (keys.right) player.col = Math.min(COLS - 1, player.col + 1);
+    }
+  }
+
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+resetGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
